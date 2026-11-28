@@ -1,7 +1,6 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
-import RedisStore from "rate-limit-redis";
-import redis from "../config/redis.js";
+import { createUpstashStore } from "../utils/upstashRateLimitStore.js";
 import {
     googleLogin,
     loginUser,
@@ -22,44 +21,37 @@ import adminAuth from "../middleware/adminAuth.js";
 
 const userRouter = express.Router();
 
-const createLimiter = ({ windowMs, max, prefix, message }) => {
-    const options = {
+const AUTH_WINDOW_MS = 15 * 60 * 1000;
+
+const createLimiter = ({ windowMs = AUTH_WINDOW_MS, max, prefix, message }) => {
+    const store = createUpstashStore({ prefix, windowMs });
+
+    return rateLimit({
         windowMs,
         max,
         standardHeaders: true,
         legacyHeaders: false,
+        ...(store ? { store } : {}),
         message: { success: false, message }
-    };
-
-    if (redis) {
-        options.store = new RedisStore({
-            prefix,
-            sendCommand: async (...args) => {
-                const [command, ...rest] = args;
-                return redis.call(command, ...rest);
-            }
-        });
-    }
-
-    return rateLimit(options);
+    });
 };
 
 const adminAuthLimiter = createLimiter({
-    windowMs: 15 * 60 * 1000,
+    windowMs: AUTH_WINDOW_MS,
     max: 3,
     prefix: "easybuy:rl:admin:",
     message: "Too many admin login attempts. Try again after 15 minutes."
 });
 
 const userAuthLimiter = createLimiter({
-    windowMs: 15 * 60 * 1000,
+    windowMs: AUTH_WINDOW_MS,
     max: 5,
     prefix: "easybuy:rl:user:",
     message: "Too many login attempts. Try again after 15 minutes."
 });
 
 const googleAuthLimiter = createLimiter({
-    windowMs: 15 * 60 * 1000,
+    windowMs: AUTH_WINDOW_MS,
     max: 5,
     prefix: "easybuy:rl:google:",
     message: "Too many Google sign-in attempts. Try again after 15 minutes."
