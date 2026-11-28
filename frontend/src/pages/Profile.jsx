@@ -32,6 +32,8 @@ const Profile = () => {
 
     const [name, setName] = useState('')
     const [email, setEmail] = useState('')
+    const [avatar, setAvatar] = useState('')
+    const [imgError, setImgError] = useState(false)
 
     const [currentPassword, setCurrentPassword] = useState('')
     const [newPassword, setNewPassword] = useState('')
@@ -62,6 +64,8 @@ const Profile = () => {
 
                 setName(response.data.user.name)
                 setEmail(response.data.user.email)
+                setAvatar(response.data.user.avatar || '')
+                setImgError(false)
 
             } else {
 
@@ -282,24 +286,45 @@ const Profile = () => {
 
                     {/* Avatar */}
 
-                    <div className="
-                        w-20
-                        h-20
-                        sm:w-24
-                        sm:h-24
-                        rounded-full
-                        bg-black
-                        text-white
-                        flex
-                        items-center
-                        justify-center
-                        flex-shrink-0
-                        text-2xl
-                        sm:text-3xl
-                        font-medium
-                    ">
-                        {name?.charAt(0)?.toUpperCase() || 'U'}
-                    </div>
+                    {avatar && !imgError ? (
+                        <img
+                            src={avatar}
+                            alt={name || 'User avatar'}
+                            referrerPolicy="no-referrer"
+                            onError={() => setImgError(true)}
+                            className="
+                                w-20
+                                h-20
+                                sm:w-24
+                                sm:h-24
+                                rounded-full
+                                object-cover
+                                flex-shrink-0
+                                border
+                                border-gray-200
+                                bg-white
+                            "
+                        />
+                    ) : (
+                        <div className="
+                            w-20
+                            h-20
+                            sm:w-24
+                            sm:h-24
+                            rounded-full
+                            bg-black
+                            text-white
+                            flex
+                            items-center
+                            justify-center
+                            flex-shrink-0
+                            text-2xl
+                            sm:text-3xl
+                            font-medium
+                        ">
+                            {name?.charAt(0)?.toUpperCase() || 'U'}
+                        </div>
+                    )}
 
 
                     {/* User Info */}

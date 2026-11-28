@@ -15,6 +15,7 @@ const userSchema = new mongoose.Schema({
         default: "local"
     },
     googleId: { type: String, default: null },
+    avatar: { type: String, default: null },
     role: {
         type: String,
         enum: ["user", "admin"],

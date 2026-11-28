@@ -6,7 +6,14 @@ import {
     incrementPendingAttempts,
     deletePendingSignup
 } from "../utils/pendingSignups.js";
+import {
+    setPendingReset,
+    getPendingReset,
+    incrementResetAttempts,
+    deletePendingReset
+} from "../utils/pendingResets.js";
 import { sendSignupPinEmail } from "../utils/sendPinEmail.js";
+import { uploadAvatarToCloudinary } from "../utils/uploadAvatar.js";
 import validator from "validator";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
@@ -36,6 +43,14 @@ const createMfaChallengeToken = (userId) => {
         { id: userId, purpose: "mfa_challenge" },
         process.env.JWT_SECRET,
         { expiresIn: "5m" }
+    );
+};
+
+const createPasswordResetToken = (userId, email) => {
+    return jwt.sign(
+        { id: userId, email, purpose: "password_reset" },
+        process.env.JWT_SECRET,
+        { expiresIn: "10m" }
     );
 };
 
@@ -70,8 +85,22 @@ const googleLogin = async (req, res) => {
         const existingUser = await userModel.findOne({ email: normalizedEmail });
 
         if (existingUser) {
+            let needsSave = false;
             if (!existingUser.googleId) {
                 existingUser.googleId = payload.sub;
+                needsSave = true;
+            }
+            if (payload.picture && !existingUser.avatar?.includes("res.cloudinary.com")) {
+                const cloudinaryUrl = await uploadAvatarToCloudinary(
+                    payload.picture,
+                    existingUser._id.toString()
+                );
+                if (cloudinaryUrl) {
+                    existingUser.avatar = cloudinaryUrl;
+                    needsSave = true;
+                }
+            }
+            if (needsSave) {
                 await existingUser.save();
             }
             const token = createAuthToken(existingUser);
@@ -85,8 +114,12 @@ const googleLogin = async (req, res) => {
         const pin = generateSixDigitPin();
         const pinHash = await hashPin(pin);
         const fallbackName = normalizedEmail.split("@")[0];
+        const cloudinaryAvatar = await uploadAvatarToCloudinary(
+            payload.picture,
+            normalizedEmail.replace(/[^a-zA-Z0-9]/g, "_")
+        );
 
-        setPendingSignup(
+        await setPendingSignup(
             normalizedEmail,
             {
                 name: payload.name?.trim() || fallbackName,
@@ -94,6 +127,7 @@ const googleLogin = async (req, res) => {
                 password: null,
                 authProvider: "google",
                 googleId: payload.sub,
+                avatar: cloudinaryAvatar || payload.picture || null,
                 pinHash,
                 attempts: 0
             },
@@ -169,7 +203,7 @@ const registerUser = async (req, res) => {
         const pin = generateSixDigitPin();
         const pinHash = await hashPin(pin);
 
-        setPendingSignup(
+        await setPendingSignup(
             normalizedEmail,
             {
                 name: name.trim(),
@@ -177,6 +211,7 @@ const registerUser = async (req, res) => {
                 password: hashedPassword,
                 authProvider: "local",
                 googleId: null,
+                avatar: null,
                 pinHash,
                 attempts: 0
             },
@@ -207,25 +242,25 @@ const verifySignupPin = async (req, res) => {
             return res.status(400).json({ success: false, message: "Email and PIN are required" });
         }
 
-        const pending = getPendingSignup(normalizedEmail);
+        const pending = await getPendingSignup(normalizedEmail);
         if (!pending) {
             return res.status(400).json({ success: false, message: "PIN expired or not found. Please sign up again." });
         }
 
         if (pending.attempts >= MAX_PIN_ATTEMPTS) {
-            deletePendingSignup(normalizedEmail);
+            await deletePendingSignup(normalizedEmail);
             return res.status(429).json({ success: false, message: "Too many wrong PIN attempts. Sign up again." });
         }
 
         const isPinValid = await bcrypt.compare(String(pin).trim(), pending.pinHash);
         if (!isPinValid) {
-            incrementPendingAttempts(normalizedEmail);
+            await incrementPendingAttempts(normalizedEmail);
             return res.status(401).json({ success: false, message: "Invalid PIN" });
         }
 
         const alreadyExists = await userModel.findOne({ email: normalizedEmail });
         if (alreadyExists) {
-            deletePendingSignup(normalizedEmail);
+            await deletePendingSignup(normalizedEmail);
             return res.status(409).json({ success: false, message: "User already exists" });
         }
 
@@ -234,6 +269,7 @@ const verifySignupPin = async (req, res) => {
             email: pending.email,
             authProvider: pending.authProvider,
             googleId: pending.googleId,
+            avatar: pending.avatar || null,
             role: "user"
         };
 
@@ -242,7 +278,7 @@ const verifySignupPin = async (req, res) => {
         }
 
         const user = await new userModel(newUserData).save();
-        deletePendingSignup(normalizedEmail);
+        await deletePendingSignup(normalizedEmail);
 
         const token = createAuthToken(user);
         return res.status(201).json({
@@ -253,6 +289,131 @@ const verifySignupPin = async (req, res) => {
     } catch (error) {
         console.log(error);
         return res.status(500).json({ success: false, message: "Server error" });
+    }
+};
+
+// Forgot Password Step 1: send 6-digit PIN to email
+const forgotPassword = async (req, res) => {
+    try {
+        const { email } = req.body;
+        const normalizedEmail = email?.trim().toLowerCase();
+
+        if (!normalizedEmail || !validator.isEmail(normalizedEmail)) {
+            return res.status(400).json({ success: false, message: "Please enter a valid email" });
+        }
+
+        const user = await userModel.findOne({ email: normalizedEmail });
+        if (!user) {
+            return res.status(404).json({ success: false, message: "No account found with this email" });
+        }
+
+        if (!user.password || user.authProvider === "google") {
+            return res.status(400).json({
+                success: false,
+                message: "This account uses Google Sign-In. Please sign in with Google."
+            });
+        }
+
+        const pin = generateSixDigitPin();
+        const pinHash = await hashPin(pin);
+
+        await setPendingReset(
+            normalizedEmail,
+            {
+                userId: user._id.toString(),
+                email: normalizedEmail,
+                pinHash,
+                attempts: 0
+            },
+            PIN_EXPIRY_MS
+        );
+
+        await sendSignupPinEmail(normalizedEmail, pin);
+
+        return res.status(200).json({
+            success: true,
+            email: normalizedEmail,
+            message: "Password reset PIN sent to your email."
+        });
+    } catch (error) {
+        console.log(error);
+        return res.status(500).json({ success: false, message: "Failed to send reset PIN" });
+    }
+};
+
+// Forgot Password Step 2: verify PIN & return short-lived resetToken
+const verifyResetPin = async (req, res) => {
+    try {
+        const { email, pin } = req.body;
+        const normalizedEmail = email?.trim().toLowerCase();
+
+        if (!normalizedEmail || !pin) {
+            return res.status(400).json({ success: false, message: "Email and PIN are required" });
+        }
+
+        const pending = await getPendingReset(normalizedEmail);
+        if (!pending) {
+            return res.status(400).json({ success: false, message: "PIN expired or not found. Request a new PIN." });
+        }
+
+        if (pending.attempts >= MAX_PIN_ATTEMPTS) {
+            await deletePendingReset(normalizedEmail);
+            return res.status(429).json({ success: false, message: "Too many wrong PIN attempts. Request a new PIN." });
+        }
+
+        const isPinValid = await bcrypt.compare(String(pin).trim(), pending.pinHash);
+        if (!isPinValid) {
+            await incrementResetAttempts(normalizedEmail);
+            return res.status(401).json({ success: false, message: "Invalid PIN" });
+        }
+
+        await deletePendingReset(normalizedEmail);
+        const resetToken = createPasswordResetToken(pending.userId, pending.email);
+
+        return res.status(200).json({
+            success: true,
+            resetToken,
+            message: "PIN verified. Set your new password."
+        });
+    } catch (error) {
+        console.log(error);
+        return res.status(500).json({ success: false, message: "Server error" });
+    }
+};
+
+// Forgot Password Step 3: update password using resetToken
+const resetPassword = async (req, res) => {
+    try {
+        const { resetToken, newPassword } = req.body;
+
+        if (!resetToken || !newPassword) {
+            return res.status(400).json({ success: false, message: "Reset token and new password are required" });
+        }
+
+        if (newPassword.length < 8) {
+            return res.status(400).json({ success: false, message: "Password must be at least 8 characters" });
+        }
+
+        const decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
+        if (decoded.purpose !== "password_reset") {
+            return res.status(401).json({ success: false, message: "Invalid reset token" });
+        }
+
+        const user = await userModel.findById(decoded.id);
+        if (!user) {
+            return res.status(404).json({ success: false, message: "User not found" });
+        }
+
+        user.password = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+        await user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Password updated successfully. Please sign in."
+        });
+    } catch (error) {
+        console.log(error);
+        return res.status(401).json({ success: false, message: "Reset session expired or invalid" });
     }
 };
 
@@ -282,7 +443,6 @@ const adminLogin = async (req, res) => {
             });
         }
 
-        // If admin hasn't enabled MFA yet, issue token but flag setup required
         const token = createAuthToken(admin);
         return res.json({
             success: true,
@@ -453,6 +613,9 @@ export {
     loginUser,
     registerUser,
     verifySignupPin,
+    forgotPassword,
+    verifyResetPin,
+    resetPassword,
     adminLogin,
     setupMfa,
     enableMfa,
