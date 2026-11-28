@@ -23,12 +23,19 @@ const userRouter = express.Router();
 
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
 
-const createLimiter = ({ windowMs = AUTH_WINDOW_MS, max, prefix, message }) => {
+const createLimiter = ({
+    windowMs = AUTH_WINDOW_MS,
+    max,
+    prefix,
+    message,
+    skipSuccessfulRequests = false
+}) => {
     const store = createUpstashStore({ prefix, windowMs });
 
     return rateLimit({
         windowMs,
         max,
+        skipSuccessfulRequests,
         standardHeaders: true,
         legacyHeaders: false,
         ...(store ? { store } : {}),
@@ -40,31 +47,48 @@ const adminAuthLimiter = createLimiter({
     windowMs: AUTH_WINDOW_MS,
     max: 3,
     prefix: "easybuy:rl:admin:",
-    message: "Too many admin login attempts. Try again after 15 minutes."
+    skipSuccessfulRequests: true,
+    message: "Too many failed admin login attempts. Try again after 15 minutes."
 });
 
-const userAuthLimiter = createLimiter({
+const loginLimiter = createLimiter({
     windowMs: AUTH_WINDOW_MS,
     max: 5,
-    prefix: "easybuy:rl:user:",
-    message: "Too many login attempts. Try again after 15 minutes."
+    prefix: "easybuy:rl:login:",
+    skipSuccessfulRequests: true,
+    message: "Too many failed login attempts. Try again after 15 minutes."
+});
+
+const signupLimiter = createLimiter({
+    windowMs: AUTH_WINDOW_MS,
+    max: 5,
+    prefix: "easybuy:rl:signup:",
+    message: "Too many sign-up attempts. Try again after 15 minutes."
+});
+
+const resetPasswordLimiter = createLimiter({
+    windowMs: AUTH_WINDOW_MS,
+    max: 5,
+    prefix: "easybuy:rl:reset:",
+    message: "Too many password reset attempts. Try again after 15 minutes."
 });
 
 const googleAuthLimiter = createLimiter({
     windowMs: AUTH_WINDOW_MS,
     max: 5,
     prefix: "easybuy:rl:google:",
+    skipSuccessfulRequests: true,
     message: "Too many Google sign-in attempts. Try again after 15 minutes."
 });
 
 userRouter.post("/google-login", googleAuthLimiter, googleLogin);
-userRouter.post("/register", userAuthLimiter, registerUser);
-userRouter.post("/verify-signup-pin", userAuthLimiter, verifySignupPin);
-userRouter.post("/login", userAuthLimiter, loginUser);
+userRouter.post("/register", signupLimiter, registerUser);
+userRouter.post("/verify-signup-pin", signupLimiter, verifySignupPin);
+userRouter.post("/login", loginLimiter, loginUser);
 
-userRouter.post("/forgot-password", userAuthLimiter, forgotPassword);
-userRouter.post("/verify-reset-pin", userAuthLimiter, verifyResetPin);
-userRouter.post("/reset-password", userAuthLimiter, resetPassword);
+userRouter.post("/forgot-password", resetPasswordLimiter, forgotPassword);
+userRouter.post("/verify-reset-pin", resetPasswordLimiter, verifyResetPin);
+userRouter.post("/reset-password", resetPasswordLimiter, resetPassword);
 
 userRouter.post("/admin", adminAuthLimiter, adminLogin);
 userRouter.post("/mfa/verify", adminAuthLimiter, verifyLoginMfa);

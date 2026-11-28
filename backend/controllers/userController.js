@@ -30,6 +30,11 @@ const PIN_EXPIRY_MS = 10 * 60 * 1000;
 const MAX_PIN_ATTEMPTS = 5;
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
+const hasInvalidPasswordChars = (pwd) => {
+    if (typeof pwd !== "string") return true;
+    return /\s|[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/.test(pwd);
+};
+
 const createAuthToken = (user) => {
     return jwt.sign(
         { id: user._id, role: user.role, mfaVerified: true },
@@ -197,6 +202,13 @@ const registerUser = async (req, res) => {
 
         if (!password || password.length < 8) {
             return res.status(400).json({ success: false, message: "Password must be at least 8 characters" });
+        }
+
+        if (hasInvalidPasswordChars(password)) {
+            return res.status(400).json({
+                success: false,
+                message: "Password cannot contain spaces or hidden characters"
+            });
         }
 
         const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
@@ -392,6 +404,13 @@ const resetPassword = async (req, res) => {
 
         if (newPassword.length < 8) {
             return res.status(400).json({ success: false, message: "Password must be at least 8 characters" });
+        }
+
+        if (hasInvalidPasswordChars(newPassword)) {
+            return res.status(400).json({
+                success: false,
+                message: "Password cannot contain spaces or hidden characters"
+            });
         }
 
         const decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
@@ -595,6 +614,13 @@ const updateProfile = async (req, res) => {
 
             if (newPassword.length < 8) {
                 return res.status(400).json({ success: false, message: "New password must be at least 8 characters" });
+            }
+
+            if (hasInvalidPasswordChars(newPassword)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Password cannot contain spaces or hidden characters"
+                });
             }
 
             user.password = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
