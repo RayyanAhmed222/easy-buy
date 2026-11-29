@@ -45,10 +45,9 @@ const createLimiter = ({
 
 const adminAuthLimiter = createLimiter({
     windowMs: AUTH_WINDOW_MS,
-    max: 3,
+    max: 5,
     prefix: "easybuy:rl:admin:",
-    skipSuccessfulRequests: true,
-    message: "Too many failed admin login attempts. Try again after 15 minutes."
+    message: "Too many admin login attempts. Try again after 15 minutes."
 });
 
 const loginLimiter = createLimiter({

@@ -1,13 +1,49 @@
 import mongoose from "mongoose";
 
+let connectionPromise = null;
+
+const buildMongoUri = (rawUri) => {
+    const trimmed = rawUri.trim();
+    const queryIndex = trimmed.indexOf("?");
+    const basePart = queryIndex === -1 ? trimmed : trimmed.slice(0, queryIndex);
+    const queryPart = queryIndex === -1 ? "" : trimmed.slice(queryIndex);
+
+    const hasDatabasePath = /^mongodb(\+srv)?:\/\/[^/]+\/[^/?]+/.test(basePart);
+    if (hasDatabasePath) {
+        return `${basePart}${queryPart}`;
+    }
+
+    const normalizedBase = basePart.replace(/\/+$/, "");
+    return `${normalizedBase}/e-commerce${queryPart}`;
+};
 
 const connectDB = async () => {
+    if (mongoose.connection.readyState === 1) {
+        return mongoose.connection;
+    }
 
-    mongoose.connection.on('connected' ,() => {
-        console.log("DB Connected");
-    })
+    if (!process.env.MONGODB_URI) {
+        throw new Error("Missing MONGODB_URI environment variable.");
+    }
 
-    await mongoose.connect(`${process.env.MONGODB_URI}/e-commerce`)
-}
+    if (!connectionPromise) {
+        mongoose.connection.once("connected", () => {
+            console.log("DB Connected");
+        });
+
+        const uri = buildMongoUri(process.env.MONGODB_URI);
+        connectionPromise = mongoose
+            .connect(uri, {
+                serverSelectionTimeoutMS: 10000
+            })
+            .catch((error) => {
+                connectionPromise = null;
+                throw error;
+            });
+    }
+
+    await connectionPromise;
+    return mongoose.connection;
+};
 
 export default connectDB;

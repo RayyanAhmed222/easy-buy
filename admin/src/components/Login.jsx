@@ -123,16 +123,13 @@ const Login = ({ setToken }) => {
     return (
         <main className="relative min-h-screen overflow-hidden bg-[#f7f7f5] px-4 py-8 sm:px-6">
 
-            {/* BACKGROUND DECORATION */}
             <div className="pointer-events-none absolute -left-32 -top-32 h-72 w-72 rounded-full bg-neutral-200/50 blur-3xl" />
             <div className="pointer-events-none absolute -bottom-40 -right-32 h-96 w-96 rounded-full bg-neutral-200/40 blur-3xl" />
 
-            {/* CONTENT */}
             <div className="relative z-10 flex min-h-[calc(100vh-4rem)] items-center justify-center">
 
                 <div className="w-full max-w-107.5">
 
-                    {/* BRAND */}
                     <div className="mb-8 text-center">
 
                         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-black text-white shadow-lg shadow-black/10">
@@ -152,10 +149,8 @@ const Login = ({ setToken }) => {
 
                     </div>
 
-                    {/* LOGIN CARD */}
                     <div className="rounded-[28px] border border-neutral-200 bg-white p-6 shadow-[0_20px_60px_rgba(0,0,0,0.07)] sm:p-8">
 
-                        {/* CARD HEADER */}
                         <div className="mb-7">
 
                             <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-400">
@@ -177,7 +172,6 @@ const Login = ({ setToken }) => {
                         {step === 'credentials' ? (
                             <form onSubmit={onCredentialsSubmit} className="space-y-5">
 
-                                {/* EMAIL */}
                                 <div>
                                     <label className="mb-2 block text-xs font-semibold text-neutral-700">
                                         Email Address
@@ -202,7 +196,6 @@ const Login = ({ setToken }) => {
                                     </div>
                                 </div>
 
-                                {/* PASSWORD */}
                                 <div>
                                     <div className="mb-2 flex items-center justify-between">
                                         <label className="text-xs font-semibold text-neutral-700">
@@ -242,7 +235,6 @@ const Login = ({ setToken }) => {
                                     </div>
                                 </div>
 
-                                {/* LOGIN BUTTON */}
                                 <button
                                     type="submit"
                                     disabled={loading}
@@ -268,7 +260,6 @@ const Login = ({ setToken }) => {
                         ) : (
                             <form onSubmit={onMfaSubmit} className="space-y-5">
 
-                                {/* 6-DIGIT MFA CODE */}
                                 <div>
                                     <div className="mb-2 flex items-center justify-between">
                                         <label className="text-xs font-semibold text-neutral-700">
@@ -302,7 +293,6 @@ const Login = ({ setToken }) => {
                                     </div>
                                 </div>
 
-                                {/* VERIFY BUTTON */}
                                 <button
                                     type="submit"
                                     disabled={loading}
@@ -324,7 +314,6 @@ const Login = ({ setToken }) => {
                                     )}
                                 </button>
 
-                                {/* BACK BUTTON */}
                                 <button
                                     type="button"
                                     disabled={loading}
@@ -338,7 +327,6 @@ const Login = ({ setToken }) => {
                             </form>
                         )}
 
-                        {/* SECURITY NOTE */}
                         <div className="mt-6 flex items-start gap-3 rounded-xl border border-neutral-100 bg-neutral-50 p-3.5">
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-neutral-500 shadow-sm">
                                 <ShieldCheck size={15} />
@@ -359,7 +347,6 @@ const Login = ({ setToken }) => {
 
                     </div>
 
-                    {/* FOOTER */}
                     <p className="mt-6 text-center text-[10px] font-medium uppercase tracking-[0.16em] text-neutral-400">
                         EASYBUY · Store Management
                     </p>

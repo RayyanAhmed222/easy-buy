@@ -9,16 +9,14 @@ const categoryOptions = {
             "Striped",
             "Tank Top"
         ],
-
         "Polos": [
             "Basics",
             "Knit",
             "Textured",
             "Graphic",
             "Embroidered",
-            "Striped",
+            "Striped"
         ],
-
         "Trousers": [
             "Straight",
             "Joggers",
@@ -28,17 +26,15 @@ const categoryOptions = {
             "Cargo",
             "Wide Leg",
             "Chinos",
-            "Baggy",
+            "Baggy"
         ],
-
         "Shorts": [
             "Regular",
             "Relaxed",
-            "Loose", ,
+            "Loose",
             "Baggy",
-            "Jorts",
+            "Jorts"
         ],
-
         "Jeans": [
             "Skinny",
             "Slim",
@@ -51,67 +47,51 @@ const categoryOptions = {
             "Slim Cropped",
             "Skater",
             "Regular",
-            "Barrel",
+            "Barrel"
         ],
-
         "FootWear": [
             "Sneakers",
             "Slides",
             "Clogs",
             "Flip Flops",
-            "Flats",
+            "Flats"
         ],
-
         "Accessories": [
             "SunGlasses",
             "Socks",
             "Belts",
             "Bags",
-            "Wallets",
+            "Wallets"
         ],
-
         "UnderWear": [
-            "Basics",
-
+            "Basics"
         ],
-
         "SweatShirts": [
             "Basic",
             "Embroidered",
             "Cropped",
-            "Graphics",
+            "Graphics"
         ],
-
-        "Hoodies": [
-            "Basics",
-            "Graphic",
-            "Zippers",
-        ],
-
-        "Sweaters": [
-            "Basics",
-            "Stripes",
-            "Cable Knit",
-            "Ribbed",
-        ],
-
         "Hoodies": [
             "Basic",
             "Zipper",
             "Oversized",
-            "Graphic",
+            "Graphic"
         ],
-
+        "Sweaters": [
+            "Basics",
+            "Stripes",
+            "Cable Knit",
+            "Ribbed"
+        ],
         "Jackets": [
             "Basics",
             "Puffer Jackets",
             "Leather Jackets",
             "Denim Jackets",
             "Bomber Jackets",
-            "Biker Jackets",
-        ],
-
-
+            "Biker Jackets"
+        ]
     },
 
     Women: {
@@ -123,9 +103,8 @@ const categoryOptions = {
             "Embroidered",
             "Tank Top",
             "Cropped",
-            "Super Cropped",
+            "Super Cropped"
         ],
-
         "Shirts": [
             "Basics",
             "Striped",
@@ -138,21 +117,18 @@ const categoryOptions = {
             "Checks",
             "Cropped",
             "Super Cropped",
-            "OverSized",
+            "Oversized"
         ],
-
         "Dresses": [
             "Basic",
             "Embroidered",
-            "printed",
-            "Striped",
+            "Printed",
+            "Striped"
         ],
-
         "Skirts | Shorts": [
             "Skirts",
-            "Shorts",
+            "Shorts"
         ],
-
         "Trousers": [
             "Flared",
             "Joggers",
@@ -164,9 +140,8 @@ const categoryOptions = {
             "Extreme Wide Leg",
             "Balloon",
             "Regular",
-            "Barrel",
+            "Barrel"
         ],
-
         "Jeans": [
             "Skinny",
             "Straight",
@@ -175,12 +150,11 @@ const categoryOptions = {
             "Wide Leg",
             "Barrel",
             "Relaxed",
-            "losse",
+            "Loose",
             "Balloon",
-            "Sakter",
-            "Flared",
+            "Skater",
+            "Flared"
         ],
-
         "FootWear": [
             "Sneakers",
             "Flats",
@@ -190,48 +164,40 @@ const categoryOptions = {
             "Pumps",
             "Boots",
             "Loafers",
-            "Heels",
+            "Heels"
         ],
-
         "Accessories": [
             "Jewellery",
-            "SubGlasses",
+            "Sunglasses",
             "Scarves",
             "Belts",
             "Socks",
             "Briefs",
-            "Bags",
+            "Bags"
         ],
-
         "UnderWear": [
-            "Basics",
-
+            "Basics"
         ],
-
         "SweatShirts": [
             "Basic",
             "Embroidered",
             "Cropped",
-            "Graphics",
+            "Graphics"
         ],
-
         "Hoodies": [
             "Basic",
             "Zipper",
             "Super Cropped",
-            "Graphics",
+            "Graphics"
         ],
-
         "Jackets": [
             "Basics",
             "Puffer Jackets",
             "Leather Jackets",
             "Denim Jackets",
             "Bomber Jackets",
-            "Biker Jackets",
-        ],
-
-
+            "Biker Jackets"
+        ]
     },
 
     Kids: {
@@ -242,9 +208,8 @@ const categoryOptions = {
                 "Graphic",
                 "Printed",
                 "Striped",
-                "Embroidered",
+                "Embroidered"
             ],
-
             "Shirts": [
                 "Basics",
                 "Graphic",
@@ -254,20 +219,17 @@ const categoryOptions = {
                 "Printed",
                 "Jacquard",
                 "Denim",
-                "Embroidered",
+                "Embroidered"
             ],
-
             "Co-Ord Sets": [
-                "Graphics",
+                "Graphics"
             ],
-
             "Shorts": [
                 "Denim",
                 "Knitted",
                 "Non Denim",
-                "Jacquard",
+                "Jacquard"
             ],
-
             "Trousers": [
                 "Joggers",
                 "Chinos",
@@ -277,9 +239,8 @@ const categoryOptions = {
                 "Regular",
                 "Relaxed",
                 "Slim",
-                "Balloon",
+                "Balloon"
             ],
-
             "FootWear": [
                 "Sneakers",
                 "Boat Shoe",
@@ -287,9 +248,8 @@ const categoryOptions = {
                 "Clogs",
                 "Sandals",
                 "Loafers",
-                "Flip Flops",
+                "Flip Flops"
             ],
-
             "Accessories": [
                 "Bags",
                 "Caps",
@@ -297,36 +257,31 @@ const categoryOptions = {
                 "Watches",
                 "Belts",
                 "Socks",
-                "Boxer",
+                "Boxer"
             ],
-
             "UnderWear": [
-                "Basics",
+                "Basics"
             ],
-
             "SweatShirts": [
                 "Basic",
                 "Embroidered",
                 "Cropped",
-                "Graphics",
+                "Graphics"
             ],
-
             "Sweaters": [
                 "Basics",
                 "Stripes",
                 "Cable Knit",
-                "Ribbed",
+                "Ribbed"
             ],
-
             "Jackets": [
                 "Basics",
                 "Puffer Jackets",
                 "Leather Jackets",
                 "Denim Jackets",
                 "Bomber Jackets",
-                "Biker Jackets",
-            ],
-
+                "Biker Jackets"
+            ]
         },
 
         Girls: {
@@ -338,9 +293,8 @@ const categoryOptions = {
                 "Embellished",
                 "Printed",
                 "Cropped",
-                "Tank Top",
+                "Tank Top"
             ],
-
             "Shirts": [
                 "Basics",
                 "Striped",
@@ -348,21 +302,18 @@ const categoryOptions = {
                 "Printed",
                 "Checks",
                 "Embellished",
-                "Denim",
+                "Denim"
             ],
-
             "Co-Ord Sets": [
-                "Graphics",
+                "Graphics"
             ],
-
             "Dresses": [
                 "Basic",
                 "Graphics",
                 "Printed",
                 "Embroidered",
-                "JumpSuits",
+                "JumpSuits"
             ],
-
             "Jeans": [
                 "Balloon",
                 "Marine",
@@ -374,9 +325,8 @@ const categoryOptions = {
                 "Flared",
                 "Skinny",
                 "Slouchy",
-                "Culotte",
+                "Culotte"
             ],
-
             "Trousers": [
                 "Culotte",
                 "Wide Leg",
@@ -387,23 +337,20 @@ const categoryOptions = {
                 "Joggers",
                 "Balloon",
                 "Tights",
-                "Slouchy",
+                "Slouchy"
             ],
-
             "Shorts | Skirts": [
-                "Basic",
+                "Basic"
             ],
-
             "FootWear": [
                 "Sneakers",
                 "Slides",
                 "Pumps",
-                "Sandels",
+                "Sandals",
                 "Clogs",
                 "Boots",
-                "Flats",
+                "Flats"
             ],
-
             "Accessories": [
                 "Socks",
                 "Briefs",
@@ -411,39 +358,35 @@ const categoryOptions = {
                 "Hair Accessories",
                 "Gloves",
                 "Scarves",
-                "Watches",
+                "Watches"
             ],
-
             "SweatShirts": [
                 "Basic",
                 "Hoods",
                 "Graphics",
                 "Embellished",
                 "Embroidered",
-                "Striped",
+                "Striped"
             ],
-
-            "Sweater": [
+            "Sweaters": [
                 "Basic",
                 "Knitted",
                 "Embellished",
                 "Striped",
                 "Ribbed",
                 "Embroidered",
-                "Cable Knit",
+                "Cable Knit"
             ],
-
             "Jackets": [
                 "Basics",
                 "Puffer Jackets",
                 "Leather Jackets",
                 "Denim Jackets",
                 "Bomber Jackets",
-                "Biker Jackets",
-            ],
+                "Biker Jackets"
+            ]
         }
     }
-
 };
 
 export default categoryOptions;

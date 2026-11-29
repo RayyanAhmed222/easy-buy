@@ -1,11 +1,29 @@
 import jwt from "jsonwebtoken";
 import userModel from "../models/userModel.js";
 
+const extractToken = (req) => {
+    if (req.headers.token) {
+        return String(req.headers.token).trim();
+    }
+    if (req.headers.authorization?.startsWith("Bearer ")) {
+        return req.headers.authorization.slice(7).trim();
+    }
+    return "";
+};
+
 const adminAuth = async (req, res, next) => {
     try {
-        const token = req.headers.token || req.headers.authorization?.replace("Bearer ", "");
+        const token = extractToken(req);
         if (!token) {
             return res.status(401).json({ success: false, message: "Not Authorized. Login Again" });
+        }
+
+        if (!process.env.JWT_SECRET) {
+            console.error("Missing JWT_SECRET environment variable");
+            return res.status(500).json({
+                success: false,
+                message: "Server authentication configuration error"
+            });
         }
 
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
@@ -20,6 +38,13 @@ const adminAuth = async (req, res, next) => {
 
         if (user.role !== "admin") {
             return res.status(403).json({ success: false, message: "Forbidden: Admin access required" });
+        }
+
+        if (!user.mfaEnabled) {
+            return res.status(403).json({
+                success: false,
+                message: "MFA must be enabled for admin access"
+            });
         }
 
         req.userId = user._id;

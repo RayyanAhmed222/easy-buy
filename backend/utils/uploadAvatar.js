@@ -1,18 +1,24 @@
 import { v2 as cloudinary } from "cloudinary";
+import connectCloudinary from "../config/cloudinary.js";
 
-cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_SECRET_KEY
-});
+const sanitizePublicIdPart = (val) =>
+    String(val || "user")
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 64) || "user";
 
 export const uploadAvatarToCloudinary = async (imageUrl, userKey) => {
-    if (!imageUrl) return null;
+    const cleanUrl = typeof imageUrl === "string" ? imageUrl.trim() : "";
+    if (!cleanUrl) return null;
 
-    const result = await cloudinary.uploader.upload(imageUrl, {
+    connectCloudinary();
+
+    const safeKey = sanitizePublicIdPart(userKey);
+    const result = await cloudinary.uploader.upload(cleanUrl, {
         folder: "easybuy/avatars",
-        public_id: `avatar_${userKey}`,
+        public_id: `avatar_${safeKey}`,
         overwrite: true,
+        resource_type: "image",
         transformation: [{ width: 300, height: 300, crop: "fill", gravity: "face" }]
     });
 

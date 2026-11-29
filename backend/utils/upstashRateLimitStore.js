@@ -2,10 +2,12 @@ import redis from "../config/redis.js";
 
 export function createUpstashStore({ prefix, windowMs }) {
     if (!redis) {
-        return undefined; // Fallback to express-rate-limit default memory store
+        return undefined;
     }
 
-    const keyFor = (key) => `${prefix}${key}`;
+    const cleanPrefix = String(prefix || "rl:").trim();
+    const safeWindowMs = Math.max(1000, Number(windowMs) || 60000);
+    const keyFor = (key) => `${cleanPrefix}${key}`;
 
     return {
         async increment(key) {
@@ -13,9 +15,9 @@ export function createUpstashStore({ prefix, windowMs }) {
             const totalHits = await redis.incr(fullKey);
 
             let ttl = await redis.pttl(fullKey);
-            if (totalHits === 1 || ttl < 0) {
-                await redis.pexpire(fullKey, windowMs);
-                ttl = windowMs;
+            if (totalHits === 1 || typeof ttl !== "number" || ttl < 0) {
+                await redis.pexpire(fullKey, safeWindowMs);
+                ttl = safeWindowMs;
             }
 
             const resetTime = new Date(Date.now() + Math.max(ttl, 0));
@@ -24,14 +26,9 @@ export function createUpstashStore({ prefix, windowMs }) {
 
         async decrement(key) {
             const fullKey = keyFor(key);
-            const current = await redis.get(fullKey);
-            if (current !== null && current !== undefined) {
-                const next = Math.max(Number(current) - 1, 0);
-                if (next === 0) {
-                    await redis.del(fullKey);
-                } else {
-                    await redis.set(fullKey, next, { px: windowMs });
-                }
+            const next = await redis.decr(fullKey);
+            if (typeof next === "number" && next <= 0) {
+                await redis.del(fullKey);
             }
         },
 

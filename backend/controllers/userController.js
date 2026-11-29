@@ -436,7 +436,7 @@ const resetPassword = async (req, res) => {
     }
 };
 
-// Admin Login (Step 1: Email + Password -> Step 2: MFA code if enabled)
+// Admin Login (Step 1: Email + Password -> Compulsory MFA verification)
 const adminLogin = async (req, res) => {
     try {
         const { email, password } = req.body;
@@ -452,22 +452,20 @@ const adminLogin = async (req, res) => {
             return res.status(401).json({ success: false, message: "Invalid admin credentials" });
         }
 
-        if (admin.mfaEnabled && admin.mfaSecret) {
-            const mfaToken = createMfaChallengeToken(admin._id);
-            return res.json({
-                success: true,
-                mfaRequired: true,
-                mfaToken,
-                message: "Authenticator code required"
+        if (!admin.mfaEnabled || !admin.mfaSecret) {
+            return res.status(403).json({
+                success: false,
+                mfaSetupRequired: true,
+                message: "Multi-factor authentication is required for admin accounts before signing in."
             });
         }
 
-        const token = createAuthToken(admin);
+        const mfaToken = createMfaChallengeToken(admin._id);
         return res.json({
             success: true,
-            mfaRequired: false,
-            mfaSetupRecommended: true,
-            token
+            mfaRequired: true,
+            mfaToken,
+            message: "Authenticator code required"
         });
     } catch (error) {
         console.log(error);

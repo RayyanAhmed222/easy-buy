@@ -1,156 +1,138 @@
-import userModel from "../models/userModel.js";
+import mongoose from 'mongoose';
+import userModel from '../models/userModel.js';
+import productModel from '../models/productModel.js';
 
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+const hasCleanKey = (val) => typeof val === 'string' && val.trim().length > 0;
 
 // Add product to user cart
 const addToCart = async (req, res) => {
     try {
-
         const userId = req.userId;
         const { itemId, size } = req.body;
 
-        const userData = await userModel.findById(userId);
+        if (!hasCleanKey(itemId) || !isValidObjectId(itemId)) {
+            return res.status(400).json({ success: false, message: 'Valid product ID is required' });
+        }
+
+        if (!hasCleanKey(size)) {
+            return res.status(400).json({ success: false, message: 'Size is required' });
+        }
+
+        const cleanSize = size.trim();
+
+        const [userData, productData] = await Promise.all([
+            userModel.findById(userId),
+            productModel.findById(itemId).select('_id')
+        ]);
 
         if (!userData) {
-            return res.json({
-                success: false,
-                message: "User not found"
-            });
+            return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        let cartData = userData.cartData || {};
-
-        if (cartData[itemId]) {
-
-            if (cartData[itemId][size]) {
-                cartData[itemId][size] += 1;
-            } else {
-                cartData[itemId][size] = 1;
-            }
-
-        } else {
-
-            cartData[itemId] = {};
-            cartData[itemId][size] = 1;
-
+        if (!productData) {
+            return res.status(404).json({ success: false, message: 'Product not found' });
         }
 
-        await userModel.findByIdAndUpdate(
-            userId,
-            { cartData }
-        );
+        const cartData =
+            userData.cartData && typeof userData.cartData === 'object'
+                ? { ...userData.cartData }
+                : {};
 
-        res.json({
-            success: true,
-            message: "Added To Cart"
-        });
+        const itemSizes =
+            cartData[itemId] && typeof cartData[itemId] === 'object'
+                ? { ...cartData[itemId] }
+                : {};
 
+        itemSizes[cleanSize] = (Number(itemSizes[cleanSize]) || 0) + 1;
+        cartData[itemId] = itemSizes;
+
+        userData.cartData = cartData;
+        userData.markModified('cartData');
+        await userData.save();
+
+        return res.json({ success: true, message: 'Added To Cart' });
     } catch (error) {
-
         console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        return res.status(500).json({ success: false, message: error.message });
     }
 };
-
 
 // Update user cart
 const updateCart = async (req, res) => {
     try {
-
         const userId = req.userId;
         const { itemId, size, quantity } = req.body;
 
+        if (!hasCleanKey(itemId) || !isValidObjectId(itemId)) {
+            return res.status(400).json({ success: false, message: 'Valid product ID is required' });
+        }
+
+        if (!hasCleanKey(size)) {
+            return res.status(400).json({ success: false, message: 'Size is required' });
+        }
+
+        const numericQuantity = Number(quantity);
+        if (!Number.isInteger(numericQuantity) || numericQuantity < 0) {
+            return res.status(400).json({ success: false, message: 'Quantity must be a non-negative whole number' });
+        }
+
+        const cleanSize = size.trim();
+
         const userData = await userModel.findById(userId);
-
         if (!userData) {
-            return res.json({
-                success: false,
-                message: "User not found"
-            });
+            return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        let cartData = userData.cartData || {};
+        const cartData =
+            userData.cartData && typeof userData.cartData === 'object'
+                ? { ...userData.cartData }
+                : {};
 
-        if (!cartData[itemId]) {
-            cartData[itemId] = {};
+        const itemSizes =
+            cartData[itemId] && typeof cartData[itemId] === 'object'
+                ? { ...cartData[itemId] }
+                : {};
+
+        if (numericQuantity === 0) {
+            delete itemSizes[cleanSize];
+        } else {
+            itemSizes[cleanSize] = numericQuantity;
         }
 
-        cartData[itemId][size] = quantity;
-
-        // Remove size if quantity is 0
-        if (quantity === 0) {
-            delete cartData[itemId][size];
-        }
-
-        // Remove product if no sizes remain
-        if (
-            cartData[itemId] &&
-            Object.keys(cartData[itemId]).length === 0
-        ) {
+        if (Object.keys(itemSizes).length === 0) {
             delete cartData[itemId];
+        } else {
+            cartData[itemId] = itemSizes;
         }
 
-        await userModel.findByIdAndUpdate(
-            userId,
-            { cartData }
-        );
+        userData.cartData = cartData;
+        userData.markModified('cartData');
+        await userData.save();
 
-        res.json({
-            success: true,
-            message: "Cart Updated"
-        });
-
+        return res.json({ success: true, message: 'Cart Updated' });
     } catch (error) {
-
         console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        return res.status(500).json({ success: false, message: error.message });
     }
 };
-
 
 // Get user cart
 const getUserCart = async (req, res) => {
     try {
-
         const userId = req.userId;
-
-        const userData = await userModel.findById(userId);
+        const userData = await userModel.findById(userId).select('cartData');
 
         if (!userData) {
-            return res.json({
-                success: false,
-                message: "User not found"
-            });
+            return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        const cartData = userData.cartData || {};
-
-        res.json({
-            success: true,
-            cartData
-        });
-
+        return res.json({ success: true, cartData: userData.cartData || {} });
     } catch (error) {
-
         console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        return res.status(500).json({ success: false, message: error.message });
     }
 };
 
-
-export {
-    addToCart,
-    updateCart,
-    getUserCart
-};
+export { addToCart, updateCart, getUserCart };

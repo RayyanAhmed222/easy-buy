@@ -1,191 +1,251 @@
+import mongoose from "mongoose";
 import orderModel from "../models/orderModel.js";
 import userModel from "../models/userModel.js";
+import productModel from "../models/productModel.js";
 
-// Placing orders using COD method
-const placeOrder = async (req, res) => {
-    try {
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
-        const { items, amount, address } = req.body;
-        const userId = req.userId;
+const getItemProductId = (item) => item?._id || item?.productId || item?.id;
 
-        const orderData = {
-            userId,
-            items,
-            address,
-            amount,
-            paymentMethod: "COD",
-            payment: false,
-            date: Date.now()
-        };
+const ALLOWED_TRANSITIONS = {
+    "Order Placed": new Set(["Packing", "Shipped", "Cancelled"]),
+    "Packing": new Set(["Shipped", "Cancelled"]),
+    "Shipped": new Set(["Out for Delivery", "Delivered"]),
+    "Out for Delivery": new Set(["Delivered"]),
+    "Delivered": new Set([]),
+    "Cancelled": new Set([])
+};
 
-        const newOrder = new orderModel(orderData);
+const CANCELLABLE_BY_USER = new Set(["Order Placed", "Packing"]);
 
-        await newOrder.save();
-
-        await userModel.findByIdAndUpdate(
-            userId,
-            { cartData: {} }
-        );
-
-        res.json({
-            success: true,
-            message: "Order Placed"
-        });
-
-    } catch (error) {
-        console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+const restoreOrderStock = async (items = []) => {
+    for (const item of items) {
+        const productId = getItemProductId(item);
+        const qty = Number(item?.quantity) || 0;
+        if (productId && isValidObjectId(productId) && qty > 0) {
+            await productModel.findByIdAndUpdate(productId, { $inc: { stock: qty } });
+        }
     }
 };
 
+// Place COD order with atomic stock reservation & server-side price calculation
+const placeOrder = async (req, res) => {
+    const reservedItems = [];
+
+    try {
+        const userId = req.userId;
+        const { items, address } = req.body;
+
+        if (!userId) {
+            return res.status(401).json({ success: false, message: "Not Authorized. Login Again" });
+        }
+
+        let serverAmount = 0;
+
+        for (const item of items) {
+            const productId = getItemProductId(item);
+            const quantity = Number(item.quantity);
+
+            if (!productId || !isValidObjectId(productId)) {
+                await restoreOrderStock(reservedItems);
+                return res.status(400).json({ success: false, message: "Invalid product ID in order" });
+            }
+
+            const updatedProduct = await productModel.findOneAndUpdate(
+                {
+                    _id: productId,
+                    $or: [{ stock: { $gte: quantity } }, { stock: { $exists: false } }]
+                },
+                {
+                    $inc: { stock: -quantity }
+                },
+                {
+                    new: true
+                }
+            ).select("price stock");
+
+            if (!updatedProduct) {
+                await restoreOrderStock(reservedItems);
+                return res.status(409).json({
+                    success: false,
+                    message: "Insufficient stock for one or more items in your order"
+                });
+            }
+
+            reservedItems.push({ _id: productId, quantity });
+            serverAmount += Number(updatedProduct.price) * quantity;
+        }
+
+        const newOrder = new orderModel({
+            userId,
+            items,
+            address,
+            amount: serverAmount,
+            status: "Order Placed",
+            paymentMethod: "COD",
+            payment: false,
+            date: Date.now()
+        });
+
+        await newOrder.save();
+        await userModel.findByIdAndUpdate(userId, { cartData: {} });
+
+        return res.status(201).json({
+            success: true,
+            message: "Order Placed",
+            orderId: newOrder._id
+        });
+    } catch (error) {
+        await restoreOrderStock(reservedItems);
+        req.log?.error("placeOrder failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to place order" });
+    }
+};
 
 // All Orders - Admin
 const allOrders = async (req, res) => {
     try {
-
-        const orders = await orderModel.find({});
-
-        res.json({
-            success: true,
-            orders
-        });
-
+        const orders = await orderModel.find({}).sort({ date: -1 });
+        return res.json({ success: true, orders });
     } catch (error) {
-        console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        req.log?.error("allOrders failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to fetch orders" });
     }
 };
-
 
 // User Orders
 const userOrders = async (req, res) => {
     try {
-
         const userId = req.userId;
-
-        const orders = await orderModel.find({ userId });
-
-        res.json({
-            success: true,
-            orders
-        });
-
+        const orders = await orderModel.find({ userId }).sort({ date: -1 });
+        return res.json({ success: true, orders });
     } catch (error) {
-        console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        req.log?.error("userOrders failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to fetch user orders" });
     }
 };
 
-
-// Update order status - Admin
+// Update order status - Admin (with transition rules & stock restoration on cancel)
 const updateStatus = async (req, res) => {
     try {
-
         const { orderId, status } = req.body;
 
-        await orderModel.findByIdAndUpdate(
-            orderId,
-            { status }
-        );
+        const order = await orderModel.findById(orderId);
+        if (!order) {
+            return res.status(404).json({ success: false, message: "Order not found" });
+        }
 
-        res.json({
-            success: true,
-            message: "Status Updated"
-        });
+        if (order.status === status) {
+            return res.json({ success: true, message: "Status Updated" });
+        }
 
+        const allowedNext = ALLOWED_TRANSITIONS[order.status] || new Set();
+        if (!allowedNext.has(status)) {
+            return res.status(400).json({
+                success: false,
+                message: `Cannot change order status from "${order.status}" to "${status}"`
+            });
+        }
+
+        if (status === "Cancelled") {
+            await restoreOrderStock(order.items);
+        }
+
+        order.status = status;
+        await order.save();
+
+        return res.json({ success: true, message: "Status Updated" });
     } catch (error) {
-        console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        req.log?.error("updateStatus failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to update status" });
     }
 };
 
-const updatePaymentStatus = async (req, res) => {
+// Cancel order - User (restores stock and removes order from DB)
+const cancelOrder = async (req, res) => {
     try {
-
-        const { orderId, payment } = req.body;
-
-        await orderModel.findByIdAndUpdate(
-            orderId,
-            { payment }
-        );
-
-        res.json({
-            success: true,
-            message: 'Payment status updated'
-        });
-
-    } catch (error) {
-
-        console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
-
-    }
-};
-
-const deleteOrder = async (req, res) => {
-    try {
-
+        const userId = req.userId;
         const { orderId } = req.body;
 
-        if (!orderId) {
-            return res.json({
+        const order = await orderModel.findOne({ _id: orderId, userId });
+        if (!order) {
+            return res.status(404).json({ success: false, message: "Order not found" });
+        }
+
+        if (!CANCELLABLE_BY_USER.has(order.status)) {
+            return res.status(400).json({
                 success: false,
-                message: "Order ID is required"
+                message: `Order cannot be cancelled once it is "${order.status}"`
             });
+        }
+
+        await restoreOrderStock(order.items);
+        await orderModel.findOneAndDelete({ _id: orderId, userId });
+
+        return res.json({ success: true, message: "Order cancelled successfully" });
+    } catch (error) {
+        req.log?.error("cancelOrder failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to cancel order" });
+    }
+};
+
+// Update payment status - Admin
+const updatePaymentStatus = async (req, res) => {
+    try {
+        const { orderId, payment } = req.body;
+
+        if (!orderId || !isValidObjectId(orderId)) {
+            return res.status(400).json({ success: false, message: "Valid Order ID is required" });
+        }
+
+        if (typeof payment !== "boolean") {
+            return res.status(400).json({ success: false, message: "Payment status must be true or false" });
+        }
+
+        const updatedOrder = await orderModel.findByIdAndUpdate(
+            orderId,
+            { payment },
+            { new: true }
+        );
+
+        if (!updatedOrder) {
+            return res.status(404).json({ success: false, message: "Order not found" });
+        }
+
+        return res.json({ success: true, message: "Payment status updated" });
+    } catch (error) {
+        req.log?.error("updatePaymentStatus failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to update payment status" });
+    }
+};
+
+// Delete order - Admin
+const deleteOrder = async (req, res) => {
+    try {
+        const { orderId } = req.body;
+
+        if (!orderId || !isValidObjectId(orderId)) {
+            return res.status(400).json({ success: false, message: "Valid Order ID is required" });
         }
 
         const deletedOrder = await orderModel.findByIdAndDelete(orderId);
-
         if (!deletedOrder) {
-            return res.json({
-                success: false,
-                message: "Order not found"
-            });
+            return res.status(404).json({ success: false, message: "Order not found" });
         }
 
-        res.json({
-            success: true,
-            message: "Order deleted successfully"
-        });
-
+        return res.json({ success: true, message: "Order deleted successfully" });
     } catch (error) {
-
-        console.log(error);
-
-        res.json({
-            success: false,
-            message: error.message
-        });
+        req.log?.error("deleteOrder failed", { error: error.message });
+        return res.status(500).json({ success: false, message: "Failed to delete order" });
     }
 };
-
-
 
 export {
     placeOrder,
     allOrders,
     userOrders,
     updateStatus,
+    cancelOrder,
     updatePaymentStatus,
     deleteOrder
 };

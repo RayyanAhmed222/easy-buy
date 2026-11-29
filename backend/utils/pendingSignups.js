@@ -3,7 +3,10 @@ import redis from "../config/redis.js";
 const localSignups = new Map();
 const SIGNUP_PREFIX = "easybuy:signup:";
 
-const getKey = (email) => `${SIGNUP_PREFIX}${email.trim().toLowerCase()}`;
+const normalizeEmail = (email) =>
+    typeof email === "string" && email.trim() ? email.trim().toLowerCase() : null;
+
+const getKey = (email) => `${SIGNUP_PREFIX}${email}`;
 
 const clearLocalTimer = (email) => {
     const existing = localSignups.get(email);
@@ -12,16 +15,30 @@ const clearLocalTimer = (email) => {
     }
 };
 
+const getRemainingSeconds = async (key, expiresAt) => {
+    if (redis) {
+        const pttl = await redis.pttl(key);
+        if (typeof pttl === "number" && pttl > 0) {
+            return Math.max(1, Math.ceil(pttl / 1000));
+        }
+    }
+    if (expiresAt) {
+        return Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000));
+    }
+    return 600;
+};
+
 const setPendingSignup = async (email, data, ttlMs = 10 * 60 * 1000) => {
-    const normalizedEmail = email?.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail) return;
 
-    const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
-    const expiresAt = Date.now() + ttlMs;
+    const safeTtlMs = Math.max(1000, Number(ttlMs) || 10 * 60 * 1000);
+    const ttlSeconds = Math.max(1, Math.ceil(safeTtlMs / 1000));
+    const expiresAt = Date.now() + safeTtlMs;
     const payload = {
         ...data,
         email: normalizedEmail,
-        attempts: data.attempts ?? 0,
+        attempts: Number(data?.attempts) || 0,
         expiresAt
     };
 
@@ -34,7 +51,7 @@ const setPendingSignup = async (email, data, ttlMs = 10 * 60 * 1000) => {
 
     const timer = setTimeout(() => {
         localSignups.delete(normalizedEmail);
-    }, ttlMs);
+    }, safeTtlMs);
 
     if (typeof timer.unref === "function") {
         timer.unref();
@@ -47,7 +64,7 @@ const setPendingSignup = async (email, data, ttlMs = 10 * 60 * 1000) => {
 };
 
 const getPendingSignup = async (email) => {
-    const normalizedEmail = email?.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail) return null;
 
     if (redis) {
@@ -68,32 +85,35 @@ const getPendingSignup = async (email) => {
 };
 
 const incrementPendingAttempts = async (email) => {
-    const normalizedEmail = email?.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail) return 0;
 
     const record = await getPendingSignup(normalizedEmail);
     if (!record) return 0;
 
-    record.attempts = (record.attempts || 0) + 1;
+    const nextAttempts = (Number(record.attempts) || 0) + 1;
+    const updated = {
+        ...record,
+        attempts: nextAttempts
+    };
 
     if (redis) {
-        const remainingSeconds = record.expiresAt
-            ? Math.max(1, Math.ceil((record.expiresAt - Date.now()) / 1000))
-            : 600;
-        await redis.set(getKey(normalizedEmail), record, { ex: remainingSeconds });
-        return record.attempts;
+        const key = getKey(normalizedEmail);
+        const remainingSeconds = await getRemainingSeconds(key, updated.expiresAt);
+        await redis.set(key, updated, { ex: remainingSeconds });
+        return nextAttempts;
     }
 
     localSignups.set(normalizedEmail, {
-        ...record,
+        ...updated,
         timer: localSignups.get(normalizedEmail)?.timer
     });
 
-    return record.attempts;
+    return nextAttempts;
 };
 
 const deletePendingSignup = async (email) => {
-    const normalizedEmail = email?.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     if (!normalizedEmail) return;
 
     if (redis) {

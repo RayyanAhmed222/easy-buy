@@ -1,25 +1,22 @@
 import mongoose from "mongoose";
 
-const productSchema = new mongoose.Schema({
-    name: { type: String, required: true },
-    description: { type: String, required: true },
-    price: { type: Number, required: true },
-    image: { type: Array, required: true },
-
-    category: { type: String, required: true },
-
-    // Only really needed for Kids/Juniors
-    gender: { type: String },
-
-    subCategory: { type: String, required: true },
-    subSubCategory: { type: String, required: true },
-
-    sizes: { type: Array, required: true },
-    bestSeller: { type: Boolean },
-    date: { type: Number, required: true }
-})
-
+const productSchema = new mongoose.Schema(
+    {
+        name: { type: String, required: true, trim: true },
+        description: { type: String, required: true, trim: true },
+        price: { type: Number, required: true, min: 0 },
+        image: { type: [String], required: true },
+        category: { type: String, required: true, trim: true },
+        gender: { type: String, trim: true, default: "" },
+        subCategory: { type: String, required: true, trim: true },
+        subSubCategory: { type: String, required: true, trim: true },
+        sizes: { type: [String], required: true },
+        bestSeller: { type: Boolean, default: false },
+        date: { type: Number, required: true }
+    },
+    { minimize: false }
+);
 
 const productModel = mongoose.models.product || mongoose.model("product", productSchema);
 
-export default productModel
+export default productModel;
