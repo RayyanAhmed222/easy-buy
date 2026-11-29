@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import { Search, ShoppingBag, UserRound, Menu, X, ChevronDown, ArrowRight, User, Package, LogOut } from 'lucide-react'
 import { Link, NavLink } from 'react-router-dom'
 import { ShopContext } from '../context/ShopContext.jsx'
@@ -6,13 +6,40 @@ import categoryOptions from '../config/categoryOptions.js'
 
 const Navbar = () => {
     const [visible, setVisible] = useState(false)
+    const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+    const profileRef = useRef(null)
     const { getCartCount, navigate, token, setToken, setCartItems, setShowSearch } = useContext(ShopContext)
+
+    useEffect(() => {
+        if (!profileMenuOpen) return
+
+        const handleOutsideClick = (event) => {
+            if (profileRef.current && !profileRef.current.contains(event.target)) {
+                setProfileMenuOpen(false)
+            }
+        }
+
+        document.addEventListener('mousedown', handleOutsideClick)
+        document.addEventListener('touchstart', handleOutsideClick)
+
+        return () => {
+            document.removeEventListener('mousedown', handleOutsideClick)
+            document.removeEventListener('touchstart', handleOutsideClick)
+        }
+    }, [profileMenuOpen])
+
+    useEffect(() => {
+        if (!token) {
+            setProfileMenuOpen(false)
+        }
+    }, [token])
 
     const logout = () => {
         localStorage.removeItem('token')
         setToken('')
         setCartItems({})
         setVisible(false)
+        setProfileMenuOpen(false)
         navigate('/login')
     }
 
@@ -200,31 +227,60 @@ const Navbar = () => {
                     </div>
 
                     <div className="flex items-center gap-1 sm:gap-2">
-                        <div className="group relative">
+                        <div ref={profileRef} className="group relative">
                             <button
                                 type="button"
                                 onClick={() => {
-                                    if (!token) navigate('/login')
+                                    if (!token) {
+                                        navigate('/login')
+                                        return
+                                    }
+                                    setProfileMenuOpen((prev) => !prev)
                                 }}
                                 aria-label="Profile"
+                                aria-expanded={profileMenuOpen}
                                 className="flex h-10 w-10 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-100 hover:text-black"
                             >
                                 <UserRound size={19} strokeWidth={1.8} />
                             </button>
 
                             {token && (
-                                <div className="invisible absolute right-0 top-full w-48 translate-y-3 pt-4 opacity-0 transition-all duration-300 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100">
+                                <div
+                                    className={`absolute right-0 top-full w-48 pt-4 transition-all duration-300 ${
+                                        profileMenuOpen
+                                            ? 'visible translate-y-0 opacity-100'
+                                            : 'invisible translate-y-3 opacity-0 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100'
+                                    }`}
+                                >
                                     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-2 shadow-[0_20px_60px_rgba(0,0,0,0.12)]">
                                         <div className="py-1">
-                                            <button type="button" onClick={() => navigate('/profile')} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-black">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setProfileMenuOpen(false)
+                                                    navigate('/profile')
+                                                }}
+                                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-black"
+                                            >
                                                 <User size={15} />
                                                 <span>My Profile</span>
                                             </button>
-                                            <button type="button" onClick={() => navigate('/orders')} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-black">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setProfileMenuOpen(false)
+                                                    navigate('/orders')
+                                                }}
+                                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-black"
+                                            >
                                                 <Package size={15} />
                                                 <span>Orders</span>
                                             </button>
-                                            <button type="button" onClick={logout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-black">
+                                            <button
+                                                type="button"
+                                                onClick={logout}
+                                                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-neutral-600 hover:bg-neutral-100 hover:text-black"
+                                            >
                                                 <LogOut size={15} />
                                                 <span>Logout</span>
                                             </button>
