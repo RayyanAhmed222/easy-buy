@@ -49,25 +49,33 @@ const validateCoreEnv = () => {
     }
 };
 
+const normalizeOrigin = (value = "") => value.trim().replace(/\/+$/, "");
+
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
     .split(",")
-    .map((origin) => origin.trim())
+    .map(normalizeOrigin)
     .filter(Boolean);
 
 const corsOptions = {
     origin: (origin, callback) => {
         if (!origin) return callback(null, true);
+        const normalizedIncoming = normalizeOrigin(origin);
+
         if (allowedOrigins.length === 0) {
             return process.env.NODE_ENV !== "production"
                 ? callback(null, true)
                 : callback(new Error("Not allowed by CORS"));
         }
-        if (allowedOrigins.includes(origin)) {
+
+        if (allowedOrigins.includes(normalizedIncoming)) {
             return callback(null, true);
         }
+
         return callback(new Error("Not allowed by CORS"));
     },
-    credentials: true
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "token", "X-Request-Id"]
 };
 
 const API_WINDOW_MS = 15 * 60 * 1000;
@@ -112,14 +120,18 @@ app.use((req, res, next) => {
     req.requestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     req.log = {
-        info: (msg, meta) => logStructured("info", msg, { requestId, path: req.originalUrl, method: req.method, ...meta }),
-        warn: (msg, meta) => logStructured("warn", msg, { requestId, path: req.originalUrl, method: req.method, ...meta }),
-        error: (msg, meta) => logStructured("error", msg, { requestId, path: req.originalUrl, method: req.method, ...meta })
+        info: (msg, meta) =>
+            logStructured("info", msg, { requestId, path: req.originalUrl, method: req.method, ...meta }),
+        warn: (msg, meta) =>
+            logStructured("warn", msg, { requestId, path: req.originalUrl, method: req.method, ...meta }),
+        error: (msg, meta) =>
+            logStructured("error", msg, { requestId, path: req.originalUrl, method: req.method, ...meta })
     };
     next();
 });
 
 app.use(helmet());
+app.use(cors(corsOptions));
 
 app.use(async (req, res, next) => {
     try {
@@ -131,7 +143,6 @@ app.use(async (req, res, next) => {
 });
 
 app.use(express.json({ limit: "10kb" }));
-app.use(cors(corsOptions));
 app.use("/api", apiLimiter);
 
 app.use("/api/user", userRouter);
