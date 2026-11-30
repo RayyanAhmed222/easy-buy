@@ -38,6 +38,7 @@ const connectDB = async () => {
             })
             .catch((error) => {
                 connectionPromise = null;
+                console.error("MongoDB connection failed:", error.message);
                 throw error;
             });
     }

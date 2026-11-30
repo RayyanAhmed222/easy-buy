@@ -3,6 +3,9 @@ import orderModel from "../models/orderModel.js";
 import userModel from "../models/userModel.js";
 import productModel from "../models/productModel.js";
 
+const DEFAULT_ORDER_LIMIT = 50;
+const MAX_ORDER_LIMIT = 200;
+
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 const getItemProductId = (item) => item?._id || item?.productId || item?.id;
@@ -21,8 +24,8 @@ const CANCELLABLE_BY_USER = new Set(["Order Placed", "Packing"]);
 const restoreOrderStock = async (items = []) => {
     for (const item of items) {
         const productId = getItemProductId(item);
-        const qty = Number(item?.quantity) || 0;
-        if (productId && isValidObjectId(productId) && qty > 0) {
+        const qty = Number(item?.quantity);
+        if (productId && isValidObjectId(productId) && Number.isInteger(qty) && qty > 0) {
             await productModel.findByIdAndUpdate(productId, { $inc: { stock: qty } });
         }
     }
@@ -40,15 +43,24 @@ const placeOrder = async (req, res) => {
             return res.status(401).json({ success: false, message: "Not Authorized. Login Again" });
         }
 
+        if (!Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ success: false, message: "Order must contain at least one item" });
+        }
+
         let serverAmount = 0;
 
         for (const item of items) {
             const productId = getItemProductId(item);
-            const quantity = Number(item.quantity);
+            const quantity = Number(item?.quantity);
 
             if (!productId || !isValidObjectId(productId)) {
                 await restoreOrderStock(reservedItems);
                 return res.status(400).json({ success: false, message: "Invalid product ID in order" });
+            }
+
+            if (!Number.isInteger(quantity) || quantity <= 0) {
+                await restoreOrderStock(reservedItems);
+                return res.status(400).json({ success: false, message: "Item quantity must be a positive whole number" });
             }
 
             const updatedProduct = await productModel.findOneAndUpdate(
@@ -98,6 +110,7 @@ const placeOrder = async (req, res) => {
     } catch (error) {
         await restoreOrderStock(reservedItems);
         req.log?.error("placeOrder failed", { error: error.message });
+        console.error("placeOrder error:", error);
         return res.status(500).json({ success: false, message: "Failed to place order" });
     }
 };
@@ -105,10 +118,41 @@ const placeOrder = async (req, res) => {
 // All Orders - Admin
 const allOrders = async (req, res) => {
     try {
-        const orders = await orderModel.find({}).sort({ date: -1 });
+        const hasPaginationParams = req.query.page !== undefined || req.query.limit !== undefined;
+        const rawPage = Number.parseInt(req.query.page, 10);
+        const rawLimit = Number.parseInt(req.query.limit, 10);
+
+        const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+        const limit = Number.isInteger(rawLimit) && rawLimit > 0
+            ? Math.min(rawLimit, MAX_ORDER_LIMIT)
+            : DEFAULT_ORDER_LIMIT;
+
+        const query = orderModel.find({}).sort({ date: -1 }).lean();
+
+        if (hasPaginationParams) {
+            const skip = (page - 1) * limit;
+            const [orders, total] = await Promise.all([
+                query.skip(skip).limit(limit),
+                orderModel.countDocuments({})
+            ]);
+
+            return res.json({
+                success: true,
+                orders,
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.max(1, Math.ceil(total / limit))
+                }
+            });
+        }
+
+        const orders = await query.limit(DEFAULT_ORDER_LIMIT);
         return res.json({ success: true, orders });
     } catch (error) {
         req.log?.error("allOrders failed", { error: error.message });
+        console.error("allOrders error:", error);
         return res.status(500).json({ success: false, message: "Failed to fetch orders" });
     }
 };
@@ -117,10 +161,11 @@ const allOrders = async (req, res) => {
 const userOrders = async (req, res) => {
     try {
         const userId = req.userId;
-        const orders = await orderModel.find({ userId }).sort({ date: -1 });
+        const orders = await orderModel.find({ userId }).sort({ date: -1 }).lean();
         return res.json({ success: true, orders });
     } catch (error) {
         req.log?.error("userOrders failed", { error: error.message });
+        console.error("userOrders error:", error);
         return res.status(500).json({ success: false, message: "Failed to fetch user orders" });
     }
 };
@@ -157,6 +202,7 @@ const updateStatus = async (req, res) => {
         return res.json({ success: true, message: "Status Updated" });
     } catch (error) {
         req.log?.error("updateStatus failed", { error: error.message });
+        console.error("updateStatus error:", error);
         return res.status(500).json({ success: false, message: "Failed to update status" });
     }
 };
@@ -185,6 +231,7 @@ const cancelOrder = async (req, res) => {
         return res.json({ success: true, message: "Order cancelled successfully" });
     } catch (error) {
         req.log?.error("cancelOrder failed", { error: error.message });
+        console.error("cancelOrder error:", error);
         return res.status(500).json({ success: false, message: "Failed to cancel order" });
     }
 };
@@ -215,6 +262,7 @@ const updatePaymentStatus = async (req, res) => {
         return res.json({ success: true, message: "Payment status updated" });
     } catch (error) {
         req.log?.error("updatePaymentStatus failed", { error: error.message });
+        console.error("updatePaymentStatus error:", error);
         return res.status(500).json({ success: false, message: "Failed to update payment status" });
     }
 };
@@ -236,6 +284,7 @@ const deleteOrder = async (req, res) => {
         return res.json({ success: true, message: "Order deleted successfully" });
     } catch (error) {
         req.log?.error("deleteOrder failed", { error: error.message });
+        console.error("deleteOrder error:", error);
         return res.status(500).json({ success: false, message: "Failed to delete order" });
     }
 };

@@ -12,19 +12,51 @@ import {
     ShoppingBag,
     ShieldCheck,
     MapPin,
-    XCircle
+    XCircle,
+    ImageOff
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 const CANCELLABLE_STATUSES = new Set(['order placed', 'packing'])
 
+const getOrderItemImage = (item, productsList = []) => {
+    if (Array.isArray(item?.image) && item.image.length > 0 && item.image[0]) {
+        return item.image[0]
+    }
+    if (typeof item?.image === 'string' && item.image.trim()) {
+        return item.image.trim()
+    }
+    if (Array.isArray(item?.images) && item.images.length > 0 && item.images[0]) {
+        return item.images[0]
+    }
+    if (typeof item?.images === 'string' && item.images.trim()) {
+        return item.images.trim()
+    }
+
+    const targetId = item?._id || item?.productId || item?.id
+    if (targetId && Array.isArray(productsList)) {
+        const matchedProduct = productsList.find(
+            (prod) => String(prod?._id || prod?.id) === String(targetId)
+        )
+        if (Array.isArray(matchedProduct?.image) && matchedProduct.image.length > 0 && matchedProduct.image[0]) {
+            return matchedProduct.image[0]
+        }
+        if (typeof matchedProduct?.image === 'string' && matchedProduct.image.trim()) {
+            return matchedProduct.image.trim()
+        }
+    }
+
+    return ''
+}
+
 const Orders = () => {
-    const { backendUrl, token, currency } = useContext(ShopContext)
+    const { backendUrl, token, currency, products } = useContext(ShopContext)
 
     const [orderData, setOrderData] = useState([])
     const [loading, setLoading] = useState(true)
     const [refreshing, setRefreshing] = useState(false)
     const [cancellingId, setCancellingId] = useState('')
+    const [brokenImages, setBrokenImages] = useState({})
 
     const loadOrderData = useCallback(
         async (isRefresh = false) => {
@@ -256,10 +288,13 @@ const Orders = () => {
                                 String(item.status || '').toLowerCase()
                             )
                             const isCancelling = cancellingId === item.orderId
+                            const rowKey = `${item.orderId || 'ord'}-${item._id || item.productId || index}-${item.size || ''}-${index}`
+                            const resolvedImg = getOrderItemImage(item, products)
+                            const showImage = Boolean(resolvedImg) && !brokenImages[rowKey]
 
                             return (
                                 <div
-                                    key={`${item.orderId || 'ord'}-${item._id || index}-${item.size || ''}`}
+                                    key={rowKey}
                                     className="group border border-gray-200 rounded-3xl overflow-hidden bg-white hover:border-gray-300 hover:shadow-[0_12px_40px_rgba(0,0,0,0.06)] transition-all duration-300"
                                 >
                                     {/* Order Top Bar */}
@@ -292,12 +327,22 @@ const Orders = () => {
                                         <div className="flex flex-col lg:flex-row lg:items-center gap-6 lg:gap-8">
                                             {/* Product */}
                                             <div className="flex items-start gap-5 flex-1 min-w-0">
-                                                <div className="w-24 h-28 sm:w-28 sm:h-36 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0">
-                                                    <img
-                                                        src={item.image?.[0]}
-                                                        alt={item.name}
-                                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                                    />
+                                                <div className="w-24 h-28 sm:w-28 sm:h-36 rounded-2xl overflow-hidden bg-gray-100 flex-shrink-0 flex items-center justify-center">
+                                                    {showImage ? (
+                                                        <img
+                                                            src={resolvedImg}
+                                                            alt={item.name || 'Product'}
+                                                            onError={() =>
+                                                                setBrokenImages((prev) => ({
+                                                                    ...prev,
+                                                                    [rowKey]: true
+                                                                }))
+                                                            }
+                                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                                        />
+                                                    ) : (
+                                                        <ImageOff size={24} className="text-gray-400" strokeWidth={1.6} />
+                                                    )}
                                                 </div>
 
                                                 <div className="min-w-0 pt-1">

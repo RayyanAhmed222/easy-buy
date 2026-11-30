@@ -79,6 +79,9 @@ const corsOptions = {
 };
 
 const API_WINDOW_MS = 15 * 60 * 1000;
+const parsedApiMax = Number.parseInt(process.env.API_RATE_LIMIT_MAX || "", 10);
+const API_MAX_REQUESTS = Number.isInteger(parsedApiMax) && parsedApiMax > 0 ? parsedApiMax : 250;
+
 const apiStore = createUpstashStore({
     prefix: "easybuy:rl:api:",
     windowMs: API_WINDOW_MS
@@ -86,22 +89,34 @@ const apiStore = createUpstashStore({
 
 const apiLimiter = rateLimit({
     windowMs: API_WINDOW_MS,
-    max: 150,
+    max: API_MAX_REQUESTS,
     standardHeaders: true,
     legacyHeaders: false,
     ...(apiStore ? { store: apiStore } : {}),
+    validate: {
+        xForwardedForHeader: false,
+        default: false
+    },
+    skip: (req) =>
+        req.method === "GET" ||
+        req.method === "HEAD" ||
+        req.method === "OPTIONS" ||
+        req.originalUrl.startsWith("/api/cart"),
     message: { success: false, message: "Too many requests. Please slow down." }
 });
 
+let servicesReady = false;
 let initPromise = null;
 
 const initializeServices = async () => {
+    if (servicesReady) return;
     if (!initPromise) {
         initPromise = (async () => {
             await runOptionalAwsSecrets();
             validateCoreEnv();
             await connectDB();
             connectCloudinary();
+            servicesReady = true;
         })().catch((err) => {
             initPromise = null;
             throw err;
@@ -133,13 +148,9 @@ app.use((req, res, next) => {
 app.use(helmet());
 app.use(cors(corsOptions));
 
-app.use(async (req, res, next) => {
-    try {
-        await initializeServices();
-        next();
-    } catch (err) {
-        next(err);
-    }
+app.use((req, res, next) => {
+    if (servicesReady) return next();
+    initializeServices().then(() => next()).catch(next);
 });
 
 app.use(express.json({ limit: "10kb" }));
@@ -170,6 +181,15 @@ app.use((err, req, res, next) => {
         return res.status(403).json({
             success: false,
             message: "Origin not allowed by CORS",
+            requestId
+        });
+    }
+
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+        req.log?.warn("Request payload too large");
+        return res.status(413).json({
+            success: false,
+            message: "Request payload exceeds size limit",
             requestId
         });
     }

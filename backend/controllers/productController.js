@@ -1,6 +1,35 @@
 import { v2 as cloudinary } from "cloudinary";
 import productModel from "../models/productModel.js";
 
+const DEFAULT_PRODUCT_LIMIT = 50;
+const MAX_PRODUCT_LIMIT = 200;
+const PRODUCT_CACHE_TTL_MS = 15 * 1000;
+
+const productCache = new Map();
+const inFlightListRequests = new Map();
+
+const clearProductCache = () => {
+    productCache.clear();
+    inFlightListRequests.clear();
+};
+
+const getCachedListPayload = (cacheKey) => {
+    const entry = productCache.get(cacheKey);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+        productCache.delete(cacheKey);
+        return null;
+    }
+    return entry.payload;
+};
+
+const setCachedListPayload = (cacheKey, payload) => {
+    productCache.set(cacheKey, {
+        payload,
+        expiresAt: Date.now() + PRODUCT_CACHE_TTL_MS
+    });
+};
+
 const parseSizes = (sizes) => {
     if (Array.isArray(sizes)) {
         return sizes.map((s) => String(s).trim()).filter(Boolean);
@@ -106,20 +135,94 @@ const addProduct = async (req, res) => {
         });
 
         await product.save();
+        clearProductCache();
         return res.status(201).json({ success: true, message: "Product Added" });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ success: false, message: error.message });
+        console.error("addProduct error:", error);
+        return res.status(500).json({ success: false, message: "Failed to add product" });
     }
 };
 
 const listProducts = async (req, res) => {
     try {
-        const products = await productModel.find({}).sort({ date: -1 });
-        return res.json({ success: true, products });
+        const hasPaginationParams = req.query.page !== undefined || req.query.limit !== undefined;
+        const rawPage = Number.parseInt(req.query.page, 10);
+        const rawLimit = Number.parseInt(req.query.limit, 10);
+
+        const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+        const limit = Number.isInteger(rawLimit) && rawLimit > 0
+            ? Math.min(rawLimit, MAX_PRODUCT_LIMIT)
+            : DEFAULT_PRODUCT_LIMIT;
+
+        const filter = {};
+        if (typeof req.query.category === "string" && req.query.category.trim()) {
+            filter.category = req.query.category.trim();
+        }
+        if (typeof req.query.subCategory === "string" && req.query.subCategory.trim()) {
+            filter.subCategory = req.query.subCategory.trim();
+        }
+        if (typeof req.query.subSubCategory === "string" && req.query.subSubCategory.trim()) {
+            filter.subSubCategory = req.query.subSubCategory.trim();
+        }
+        if (req.query.bestSeller !== undefined) {
+            filter.bestSeller = parseBoolean(req.query.bestSeller, false);
+        }
+
+        const cacheKey = JSON.stringify({
+            hasPaginationParams,
+            page,
+            limit,
+            filter
+        });
+
+        const cachedPayload = getCachedListPayload(cacheKey);
+        if (cachedPayload) {
+            return res.json(cachedPayload);
+        }
+
+        let pendingPromise = inFlightListRequests.get(cacheKey);
+        if (!pendingPromise) {
+            pendingPromise = (async () => {
+                const query = productModel.find(filter).sort({ date: -1 }).lean();
+
+                if (hasPaginationParams) {
+                    const skip = (page - 1) * limit;
+                    const [products, total] = await Promise.all([
+                        query.skip(skip).limit(limit),
+                        productModel.countDocuments(filter)
+                    ]);
+
+                    return {
+                        success: true,
+                        products,
+                        pagination: {
+                            page,
+                            limit,
+                            total,
+                            totalPages: Math.max(1, Math.ceil(total / limit))
+                        }
+                    };
+                }
+
+                const products = await query.limit(DEFAULT_PRODUCT_LIMIT);
+                return { success: true, products };
+            })()
+                .then((payload) => {
+                    setCachedListPayload(cacheKey, payload);
+                    return payload;
+                })
+                .finally(() => {
+                    inFlightListRequests.delete(cacheKey);
+                });
+
+            inFlightListRequests.set(cacheKey, pendingPromise);
+        }
+
+        const payload = await pendingPromise;
+        return res.json(payload);
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ success: false, message: error.message });
+        console.error("listProducts error:", error);
+        return res.status(500).json({ success: false, message: "Failed to fetch products" });
     }
 };
 
@@ -146,10 +249,11 @@ const removeProduct = async (req, res) => {
             );
         }
 
+        clearProductCache();
         return res.json({ success: true, message: "Product Removed" });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ success: false, message: error.message });
+        console.error("removeProduct error:", error);
+        return res.status(500).json({ success: false, message: "Failed to remove product" });
     }
 };
 
@@ -160,15 +264,15 @@ const singleProduct = async (req, res) => {
             return res.status(400).json({ success: false, message: "Product ID is required" });
         }
 
-        const product = await productModel.findById(productId);
+        const product = await productModel.findById(productId).lean();
         if (!product) {
             return res.status(404).json({ success: false, message: "Product not found" });
         }
 
         return res.json({ success: true, product });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ success: false, message: error.message });
+        console.error("singleProduct error:", error);
+        return res.status(500).json({ success: false, message: "Failed to fetch product" });
     }
 };
 
@@ -270,11 +374,12 @@ const updateProduct = async (req, res) => {
 
         product.image = imageUrl;
         await product.save();
+        clearProductCache();
 
         return res.json({ success: true, message: "Product Updated" });
     } catch (error) {
-        console.log(error);
-        return res.status(500).json({ success: false, message: error.message });
+        console.error("updateProduct error:", error);
+        return res.status(500).json({ success: false, message: "Failed to update product" });
     }
 };
 
