@@ -1,9 +1,12 @@
+import fs from "fs";
 import { v2 as cloudinary } from "cloudinary";
 import productModel from "../models/productModel.js";
 
 const DEFAULT_PRODUCT_LIMIT = 50;
 const MAX_PRODUCT_LIMIT = 200;
 const PRODUCT_CACHE_TTL_MS = 15 * 1000;
+const MAX_PRODUCT_CACHE_ENTRIES = 100;
+const MAX_PRODUCT_IMAGES = 4;
 
 const productCache = new Map();
 const inFlightListRequests = new Map();
@@ -11,6 +14,14 @@ const inFlightListRequests = new Map();
 const clearProductCache = () => {
     productCache.clear();
     inFlightListRequests.clear();
+};
+
+const cleanupTempFiles = async (files = []) => {
+    await Promise.allSettled(
+        files
+            .filter((file) => file?.path)
+            .map((file) => fs.promises.unlink(file.path).catch(() => {}))
+    );
 };
 
 const getCachedListPayload = (cacheKey) => {
@@ -24,6 +35,15 @@ const getCachedListPayload = (cacheKey) => {
 };
 
 const setCachedListPayload = (cacheKey, payload) => {
+    if (productCache.has(cacheKey)) {
+        productCache.delete(cacheKey);
+    } else if (productCache.size >= MAX_PRODUCT_CACHE_ENTRIES) {
+        const oldestKey = productCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            productCache.delete(oldestKey);
+        }
+    }
+
     productCache.set(cacheKey, {
         payload,
         expiresAt: Date.now() + PRODUCT_CACHE_TTL_MS
@@ -67,6 +87,7 @@ const extractCloudinaryPublicId = (url) => {
     }
 };
 
+// Keeps slot index aligned with image1..image4 (undefined if that slot was not uploaded)
 const getUploadedFiles = (files) => [
     files?.image1?.[0],
     files?.image2?.[0],
@@ -75,6 +96,9 @@ const getUploadedFiles = (files) => [
 ];
 
 const addProduct = async (req, res) => {
+    const slottedImages = getUploadedFiles(req.files);
+    const images = slottedImages.filter(Boolean);
+
     try {
         const {
             name,
@@ -90,10 +114,12 @@ const addProduct = async (req, res) => {
 
         const numericPrice = Number(price);
         if (!name?.trim() || !description?.trim() || !category?.trim() || !subCategory?.trim() || !subSubCategory?.trim()) {
+            await cleanupTempFiles(images);
             return res.status(400).json({ success: false, message: "All required product fields must be provided" });
         }
 
         if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+            await cleanupTempFiles(images);
             return res.status(400).json({ success: false, message: "Price must be a valid non-negative number" });
         }
 
@@ -101,14 +127,15 @@ const addProduct = async (req, res) => {
         try {
             parsedSizes = parseSizes(sizes);
         } catch {
+            await cleanupTempFiles(images);
             return res.status(400).json({ success: false, message: "Invalid sizes format" });
         }
 
         if (!parsedSizes || parsedSizes.length === 0) {
+            await cleanupTempFiles(images);
             return res.status(400).json({ success: false, message: "At least one size is required" });
         }
 
-        const images = getUploadedFiles(req.files).filter(Boolean);
         if (images.length === 0) {
             return res.status(400).json({ success: false, message: "At least one product image is required" });
         }
@@ -136,8 +163,10 @@ const addProduct = async (req, res) => {
 
         await product.save();
         clearProductCache();
+        await cleanupTempFiles(images);
         return res.status(201).json({ success: true, message: "Product Added" });
     } catch (error) {
+        await cleanupTempFiles(images);
         console.error("addProduct error:", error);
         return res.status(500).json({ success: false, message: "Failed to add product" });
     }
@@ -277,6 +306,9 @@ const singleProduct = async (req, res) => {
 };
 
 const updateProduct = async (req, res) => {
+    const slottedImages = getUploadedFiles(req.files);
+    const uploadedFiles = slottedImages.filter(Boolean);
+
     try {
         const {
             id,
@@ -292,16 +324,19 @@ const updateProduct = async (req, res) => {
         } = req.body;
 
         if (!id) {
+            await cleanupTempFiles(uploadedFiles);
             return res.status(400).json({ success: false, message: "Product ID is required" });
         }
 
         const product = await productModel.findById(id);
         if (!product) {
+            await cleanupTempFiles(uploadedFiles);
             return res.status(404).json({ success: false, message: "Product not found" });
         }
 
         if (name !== undefined) {
             if (!String(name).trim()) {
+                await cleanupTempFiles(uploadedFiles);
                 return res.status(400).json({ success: false, message: "Product name cannot be empty" });
             }
             product.name = String(name).trim();
@@ -309,6 +344,7 @@ const updateProduct = async (req, res) => {
 
         if (description !== undefined) {
             if (!String(description).trim()) {
+                await cleanupTempFiles(uploadedFiles);
                 return res.status(400).json({ success: false, message: "Product description cannot be empty" });
             }
             product.description = String(description).trim();
@@ -317,6 +353,7 @@ const updateProduct = async (req, res) => {
         if (price !== undefined) {
             const numericPrice = Number(price);
             if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+                await cleanupTempFiles(uploadedFiles);
                 return res.status(400).json({ success: false, message: "Price must be a valid non-negative number" });
             }
             product.price = numericPrice;
@@ -343,9 +380,11 @@ const updateProduct = async (req, res) => {
             try {
                 parsedSizes = parseSizes(sizes);
             } catch {
+                await cleanupTempFiles(uploadedFiles);
                 return res.status(400).json({ success: false, message: "Invalid sizes format" });
             }
             if (!parsedSizes || parsedSizes.length === 0) {
+                await cleanupTempFiles(uploadedFiles);
                 return res.status(400).json({ success: false, message: "At least one size is required" });
             }
             product.sizes = parsedSizes;
@@ -355,29 +394,33 @@ const updateProduct = async (req, res) => {
             product.bestSeller = parseBoolean(bestSeller, product.bestSeller);
         }
 
-        const imageUrl = [...product.image];
-        const newImages = getUploadedFiles(req.files);
+        const imageUrl = Array.isArray(product.image) ? [...product.image] : [];
 
-        for (let i = 0; i < newImages.length; i++) {
-            if (newImages[i]) {
-                const oldPublicId = extractCloudinaryPublicId(imageUrl[i]);
-                const result = await cloudinary.uploader.upload(newImages[i].path, {
-                    resource_type: "image"
-                });
-                imageUrl[i] = result.secure_url;
+        for (let i = 0; i < MAX_PRODUCT_IMAGES; i++) {
+            const file = slottedImages[i];
+            if (!file) continue;
 
-                if (oldPublicId) {
-                    await cloudinary.uploader.destroy(oldPublicId, { resource_type: "image" }).catch(() => {});
-                }
+            const oldUrl = imageUrl[i];
+            const oldPublicId = extractCloudinaryPublicId(oldUrl);
+
+            const result = await cloudinary.uploader.upload(file.path, {
+                resource_type: "image"
+            });
+            imageUrl[i] = result.secure_url;
+
+            if (oldPublicId) {
+                await cloudinary.uploader.destroy(oldPublicId, { resource_type: "image" }).catch(() => {});
             }
         }
 
-        product.image = imageUrl;
+        product.image = imageUrl.filter(Boolean);
         await product.save();
         clearProductCache();
+        await cleanupTempFiles(uploadedFiles);
 
         return res.json({ success: true, message: "Product Updated" });
     } catch (error) {
+        await cleanupTempFiles(uploadedFiles);
         console.error("updateProduct error:", error);
         return res.status(500).json({ success: false, message: "Failed to update product" });
     }
